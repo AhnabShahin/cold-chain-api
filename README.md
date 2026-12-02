@@ -442,22 +442,19 @@ Point a webhook endpoint at `http://127.0.0.1:9000` with
 
 | # | Required | Where it is |
 |---|----------|-------------|
-| 1 | **GitHub repository link** | `<add your repository URL here>` |
+| 1 | **GitHub repository link** | https://github.com/AhnabShahin/cold-chain-api |
 | 2 | **README** — Setup instructions | [Setup](#setup) |
 | 3 | **README** — Architecture overview | [Architecture overview](#architecture-overview) |
 | 4 | **README** — Multi-tenancy strategy | [Multi-tenancy strategy](#multi-tenancy-strategy) |
 | 5 | **README** — How alert states & webhook retries work | [Alert states](#alert-states-how-they-work) · [Webhooks: signing & retries](#webhooks-signing--retries) |
 | 6 | **README** — Key design decisions & trade-offs | [Design decisions & trade-offs](#design-decisions--trade-offs) |
 | 7 | **Postman collection / API usage examples** | [`docs/postman_collection.json`](docs/postman_collection.json) · [API reference](#api-reference) |
-| 8 | **Demo video (5–10 min)** | `<add your Google Drive / unlisted YouTube link here>` |
+| 8 | **Demo video (5–10 min)** | Optional bonus — not included |
 
 **How to submit**
 
-1. Push this repository to GitHub and copy the repo link into row 1 above.
-2. Record the demo video (architecture, tenant isolation, auth/RBAC, full
-   reading → alert → webhook flow incl. a retry, and reporting), upload it to
-   Google Drive or unlisted YouTube, and copy the link into row 8.
-3. Email **both links** (repository + video) to **hr@inforisen.com**.
+1. The repository is on GitHub: https://github.com/AhnabShahin/cold-chain-api
+2. Email the repository link to **hr@inforisen.com**.
 
 > **Deadline:** December 2, 2026, 9:00 AM.
 

@@ -1,0 +1,471 @@
+{
+  "info": {
+    "name": "Cold-Chain Alert Engine",
+    "description": "Multi-tenant cold-chain monitoring API (Laravel 11 + MySQL + Redis).\n\nSETUP:\n1. Run `php artisan migrate:fresh --seed` and copy the printed Acme sensor key.\n2. Set collection variable `sensor_key` to that key.\n3. Run Auth > Login (Owner) first — it auto-saves {{token}}.\n4. For RBAC demo, run Auth > Login (Staff) — it auto-saves {{staff_token}}.\n\nPORTS: every request here goes to the API on :8000. Webhooks are delivered by the app to the mock receiver on :9000 (you never call :9000 yourself).\n\nNOTE: 'Create Webhook Endpoint' points at http://127.0.0.1:9000 — this needs WEBHOOK_ALLOW_PRIVATE_URLS=true in .env (local dev).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000" },
+    { "key": "tenant_id", "value": "1" },
+    { "key": "token", "value": "" },
+    { "key": "staff_token", "value": "" },
+    { "key": "sensor_key", "value": "REPLACE_WITH_SEEDED_SENSOR_KEY" },
+    { "key": "webhook_secret", "value": "whsec_demo_secret_123" },
+    { "key": "delivery_id", "value": "1" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Login (Owner)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "if (json.token) { pm.collectionVariables.set('token', json.token); }",
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('got token', function () { pm.expect(json.token).to.be.a('string'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tenant_id\": {{tenant_id}},\n  \"email\": \"owner@acme.test\",\n  \"password\": \"password\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/login", "host": ["{{base_url}}"], "path": ["api", "login"] },
+            "description": "Owner login. Auto-saves {{token}} for all dashboard requests."
+          }
+        },
+        {
+          "name": "Login (Staff)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var json = pm.response.json();",
+                  "if (json.token) { pm.collectionVariables.set('staff_token', json.token); }",
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tenant_id\": {{tenant_id}},\n  \"email\": \"staff@acme.test\",\n  \"password\": \"password\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/login", "host": ["{{base_url}}"], "path": ["api", "login"] },
+            "description": "Staff login. Auto-saves {{staff_token}} (used by the RBAC 403 demo)."
+          }
+        },
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": { "raw": "{{base_url}}/api/me", "host": ["{{base_url}}"], "path": ["api", "me"] }
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": { "raw": "{{base_url}}/api/logout", "host": ["{{base_url}}"], "path": ["api", "logout"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Ingestion",
+      "item": [
+        {
+          "name": "Send Reading (valid 202)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A safe, slightly-past timestamp (always valid).",
+                  "pm.collectionVariables.set('valid_ts', new Date(Date.now() - 10*60000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 202', function () { pm.response.to.have.status(202); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "X-Sensor-Key", "value": "{{sensor_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor_id\": \"fridge-01\",\n  \"value\": 4.0,\n  \"timestamp\": \"{{valid_ts}}\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/readings", "host": ["{{base_url}}"], "path": ["api", "readings"] },
+            "description": "A normal reading. Returns 202 (queued). Processing happens in the worker."
+          }
+        },
+        {
+          "name": "Invalid - Future Timestamp (422)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 1 hour in the future -> beyond the 5-minute tolerance.",
+                  "pm.collectionVariables.set('future_ts', new Date(Date.now() + 60*60000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', function () { pm.response.to.have.status(422); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "X-Sensor-Key", "value": "{{sensor_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor_id\": \"fridge-01\",\n  \"value\": 4.0,\n  \"timestamp\": \"{{future_ts}}\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/readings", "host": ["{{base_url}}"], "path": ["api", "readings"] },
+            "description": "Timestamp more than 5 minutes in the future is rejected (clock-skew / spoofing guard)."
+          }
+        },
+        {
+          "name": "Invalid - Missing Value (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', function () { pm.response.to.have.status(422); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "X-Sensor-Key", "value": "{{sensor_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor_id\": \"fridge-01\",\n  \"timestamp\": \"2026-12-02T08:10:00Z\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/readings", "host": ["{{base_url}}"], "path": ["api", "readings"] },
+            "description": "Missing required 'value' field — Form Request validation returns 422."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sensors",
+      "item": [
+        {
+          "name": "List Sensors",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": { "raw": "{{base_url}}/api/sensors", "host": ["{{base_url}}"], "path": ["api", "sensors"] }
+          }
+        },
+        {
+          "name": "Create Sensor (Owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor_id\": \"fridge-03\",\n  \"name\": \"Vaccine Fridge 3\",\n  \"location\": \"Pharmacy A\",\n  \"offline_after_minutes\": 15\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/sensors", "host": ["{{base_url}}"], "path": ["api", "sensors"] }
+          }
+        },
+        {
+          "name": "Create Sensor as STAFF (expect 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403 (RBAC: staff cannot manage)', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staff_token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor_id\": \"fridge-staff\",\n  \"name\": \"Should be blocked\",\n  \"location\": \"Pharmacy A\",\n  \"offline_after_minutes\": 15\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/sensors", "host": ["{{base_url}}"], "path": ["api", "sensors"] },
+            "description": "Run 'Login (Staff)' first. Staff is not allowed to create sensors -> 403. Proves RBAC is enforced in policies, not controllers."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Alert Rules",
+      "item": [
+        {
+          "name": "List Alert Rules",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": { "raw": "{{base_url}}/api/alert-rules", "host": ["{{base_url}}"], "path": ["api", "alert-rules"] }
+          }
+        },
+        {
+          "name": "Create Alert Rule (Owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor_id\": 1,\n  \"name\": \"Above 8C for 10 min\",\n  \"operator\": \">\",\n  \"threshold\": 8,\n  \"duration_minutes\": 10\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/alert-rules", "host": ["{{base_url}}"], "path": ["api", "alert-rules"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Webhook Endpoints",
+      "item": [
+        {
+          "name": "Create Webhook Endpoint (Owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"http://127.0.0.1:9000\",\n  \"secret\": \"{{webhook_secret}}\",\n  \"events\": [\"alert.triggered\", \"alert.resolved\", \"sensor.offline\"]\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/webhook-endpoints", "host": ["{{base_url}}"], "path": ["api", "webhook-endpoints"] },
+            "description": "Points at the mock receiver on :9000. Start the receiver with the SAME secret:\nWEBHOOK_SECRET={{webhook_secret}} php -S 127.0.0.1:9000 tools/mock-webhook-receiver.php\nRequires WEBHOOK_ALLOW_PRIVATE_URLS=true (local dev)."
+          }
+        },
+        {
+          "name": "List Webhook Endpoints",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": { "raw": "{{base_url}}/api/webhook-endpoints", "host": ["{{base_url}}"], "path": ["api", "webhook-endpoints"] },
+            "description": "Note the secret is never returned here — only once, when the endpoint is created."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "Create User (Owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"New Staff\",\n  \"email\": \"newstaff@acme.test\",\n  \"password\": \"password123\",\n  \"role\": \"staff\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/users", "host": ["{{base_url}}"], "path": ["api", "users"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reports",
+      "item": [
+        {
+          "name": "Alert History",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/reports/alerts?state=&sensor_id=&from=&to=",
+              "host": ["{{base_url}}"],
+              "path": ["api", "reports", "alerts"],
+              "query": [
+                { "key": "state", "value": "", "description": "ALERTING | RESOLVED" },
+                { "key": "sensor_id", "value": "" },
+                { "key": "from", "value": "" },
+                { "key": "to", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Sensor Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": { "raw": "{{base_url}}/api/reports/sensor-status", "host": ["{{base_url}}"], "path": ["api", "reports", "sensor-status"] }
+          }
+        },
+        {
+          "name": "Webhook Delivery Log",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/reports/webhook-deliveries?status=&webhook_endpoint_id=",
+              "host": ["{{base_url}}"],
+              "path": ["api", "reports", "webhook-deliveries"],
+              "query": [
+                { "key": "status", "value": "", "description": "pending | delivered | failed" },
+                { "key": "webhook_endpoint_id", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Resend Delivery (Owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "{{tenant_id}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": { "raw": "{{base_url}}/api/webhook-deliveries/{{delivery_id}}/resend", "host": ["{{base_url}}"], "path": ["api", "webhook-deliveries", "{{delivery_id}}", "resend"] },
+            "description": "Set {{delivery_id}} to a real id from the delivery log. Re-queues the SAME event id."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tenant Isolation (security)",
+      "item": [
+        {
+          "name": "Cross-Tenant Access (expect 404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404 (not 403) — other tenant is invisible', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Tenant-ID", "value": "2" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": { "raw": "{{base_url}}/api/sensors", "host": ["{{base_url}}"], "path": ["api", "sensors"] },
+            "description": "Acme's token with X-Tenant-ID: 2 (Globex). Returns 404, never 403 — one tenant cannot even infer another's existence."
+          }
+        }
+      ]
+    }
+  ]
+}
